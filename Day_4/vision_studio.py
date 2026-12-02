@@ -84,8 +84,9 @@ def process_frame(
     previous_gray: cv2.Mat | None,
     motion_enabled: bool,
 ) -> tuple[cv2.Mat, cv2.Mat, bool]:
-    """Apply the selected effect and return the new grayscale frame and motion state."""
+    """Apply the selected effect and return the motion reference frame and state."""
     gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+    motion_gray = cv2.GaussianBlur(gray, (21, 21), 0)
     motion_detected = False
 
     if mode == "Grayscale":
@@ -109,21 +110,22 @@ def process_frame(
         processed = frame
 
     if motion_enabled and previous_gray is not None:
-        difference = cv2.absdiff(previous_gray, gray)
+        difference = cv2.absdiff(previous_gray, motion_gray)
         _, motion_mask = cv2.threshold(difference, 25, 255, cv2.THRESH_BINARY)
+        kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (3, 3))
+        motion_mask = cv2.morphologyEx(motion_mask, cv2.MORPH_OPEN, kernel)
         motion_mask = cv2.dilate(motion_mask, None, iterations=2)
-        motion_detected = cv2.countNonZero(motion_mask) > 1200
-        if motion_detected:
-            contours, _ = cv2.findContours(
-                motion_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
-            )
-            for contour in contours:
-                if cv2.contourArea(contour) < 500:
-                    continue
-                x, y, width, height = cv2.boundingRect(contour)
-                cv2.rectangle(processed, (x, y), (x + width, y + height), (0, 0, 255), 2)
+        contours, _ = cv2.findContours(
+            motion_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
+        )
+        for contour in contours:
+            if cv2.contourArea(contour) < 500:
+                continue
+            motion_detected = True
+            x, y, width, height = cv2.boundingRect(contour)
+            cv2.rectangle(processed, (x, y), (x + width, y + height), (0, 0, 255), 2)
 
-    return processed, gray, motion_detected
+    return processed, motion_gray, motion_detected
 
 
 def main() -> None:
